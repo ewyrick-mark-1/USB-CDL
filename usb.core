@@ -1,5 +1,5 @@
 CAPI=2:
-name: "u337pi025:ece337:usb:1.0.0"
+name: "team4:ece337:usb:1.0.0"
 description: ""
 
 filesets:
@@ -13,7 +13,7 @@ filesets:
     synth:
         depend:
             - "ece337:tech:AMI_05_LIB"
-            - "u337pi025:ece337:usb_syn"
+            - "team4:ece337:usb_syn"
 
     tb:
         files:
@@ -23,14 +23,14 @@ filesets:
             # - "data/file.txt": { file_type: user }
         file_type: systemVerilogSource
         depend:
-            - "u337pi025:ece337:questafiles"
+            - "team4:ece337:questafiles"
 
     synfiles:
         files:
             - "scripts/syn_usb.tcl"
         file_type: tclSource
         depend:
-            - "u337pi025:ece337:synfiles"
+            - "team4:ece337:synfiles"
 
 targets:
     default: &default
@@ -86,7 +86,7 @@ targets:
         toplevel: usb
         tools:
             design_compiler:
-                script_dir: "src/u337pi025_ece337_synfiles_0"
+                script_dir: "src/team4_ece337_synfiles_0"
                 dc_script: "synth.tcl"
                 report_dir: "reports"
                 target_library: "/home/ecegrid/a/pin337/337_backend/tech/ami05/osu05_stdcells.db"
