@@ -9,15 +9,20 @@ waves: saved wavefiles
 Core files hold dependencies and other sv file parameters
 
 ## Setup on ececomp
-See below for automated syncing with repo. 
+See 'OPTIONAL - Syncing with ececomp' below for automated syncing with repo. 
 
 > [!IMPORTANT]
 > For this project, we use the same MG username. To set this up, go to ece337 directory level Makefile & change the MG variable to "team4". This is the same username all modules in the project use. After changing this, run ```make veryclean``` and ```make buildsys_setup``` from the ece337 directory.  
 >
-> When adding a module, use the included ```make module_% SUB_DIR=cdl``` command. This command automatically automatically initializes the source, testbench, and core file for you.
+> When adding a module, use the included ```make module_% SUB_DIR=cdl``` command. Run this command from the ece337 directory. This command automatically automatically initializes the source, testbench, and core file for you.
 >
 > More details on piazza post
 
+## Github workflow
+
+Make a branch for your work. Periodically merge pull main and merge. Make sure main **always compiles** and runs fine before pushing to remote, so others dont spend time debugging your issue. 
+
+Branches are ideally made per module, but this is not required.
 
 ## OPTIONAL - Syncing with ececomp
 
