@@ -92,3 +92,11 @@ The backup is deleted only if the folders match. Repo files that weren't in the 
 2. personal computer: `git pull origin <branch>`, then `git push ececomp <branch>`
 
 **Switching branches:** check out the branch on your personal computer, then `git push ececomp <branch>`. Then on ececomp, run `git checkout <branch>`. A push only updates ececomp's files when it goes to the branch ececomp has checked out.
+
+## Testbenches
+
+### usb
+
+### usb_ahb_subordinate
+<img width="1758" height="887" alt="image" src="https://github.com/user-attachments/assets/0192d976-350f-424b-ad34-989aba5c384c" />
+
