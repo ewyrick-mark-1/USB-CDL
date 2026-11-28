@@ -105,19 +105,19 @@ module tb_usb_ahb_subordinate ();
         .hresp(hresp),
         .hready(hready),
         .d_mode(d_mode),
-        .RX_Packet(RX_Packet),
-        .RX_Data_Ready(RX_Data_Ready),
-        .RX_Transfer_Active(RX_Transfer_Active),
-        .RX_Error(RX_Error),
-        .Buffer_Occupancy(Buffer_Occupancy),
-        .RX_Data(RX_Data),
-        .Get_RX_Data(Get_RX_Data),
-        .Store_TX_Data(Store_TX_Data),
-        .TX_Data(TX_Data),
-        .Clear(Clear),
-        .TX_Packet(TX_Packet),
-        .TX_Transfer_Active(TX_Transfer_Active),
-        .TX_Error(TX_Error)
+        .rx_packet(RX_Packet),
+        .rx_data_ready(RX_Data_Ready),
+        .rx_transfer_active(RX_Transfer_Active),
+        .rx_error(RX_Error),
+        .buffer_occupancy(Buffer_Occupancy),
+        .rx_data(RX_Data),
+        .get_rx_data(Get_RX_Data),
+        .store_tx_data(Store_TX_Data),
+        .tx_data(TX_Data),
+        .clear(Clear),
+        .tx_packet(TX_Packet),
+        .tx_transfer_active(TX_Transfer_Active),
+        .tx_error(TX_Error)
     );
 
     // fake data buffer (stands in for the 64B FIFO)
@@ -132,8 +132,10 @@ module tb_usb_ahb_subordinate ();
     end
 
     // Questa won't allow a continuous assign from a queue, so refresh the
-    // buffer outputs on every falling edge (settled before the DUT samples).
-    always @(negedge clk) begin
+    // buffer outputs 1 ns after every clock edge. That's after the posedge
+    // push/pop and before the bus model checks hrdata on the negedge.
+    always @(clk) begin
+        #1;
         RX_Data          = (fifo.size() > 0) ? fifo[0] : 8'h00;
         Buffer_Occupancy = fifo.size();
     end
@@ -406,22 +408,27 @@ module tb_usb_ahb_subordinate ();
         enqueue_write(4'h0, 2'd2, 32'h44332211); run(1);                                                // DATA0/DATA1 bytes in the buffer
 
         enqueue_write(4'hC, 2'd0, 32'd1); run(1);                                                       // DATA0
+        repeat (2) @(negedge clk);                                                                   // let TX latch the PID
         assert (last_tx_pid == PID_DATA0) else $error("%s: 1 sent %b", testname, last_tx_pid);
         poll_until(4'hC, 2'd0, 32'd0);                                                                  // clears after the send
 
         enqueue_write(4'hC, 2'd0, 32'd2); run(1);                                                       //DATA1
+        repeat (2) @(negedge clk);                                                                   // let TX latch the PID
         assert (last_tx_pid == PID_DATA1) else $error("%s: 2 sent %b", testname, last_tx_pid);
         poll_until(4'hC, 2'd0, 32'd0);
 
         enqueue_write(4'hC, 2'd0, 32'd3); run(1);                                                       // ACK
+        repeat (2) @(negedge clk);                                                                   // let TX latch the PID
         assert (last_tx_pid == PID_ACK) else $error("%s: 3 sent %b", testname, last_tx_pid);
         poll_until(4'hC, 2'd0, 32'd0);
 
         enqueue_write(4'hC, 2'd0, 32'd4); run(1);                                                       // NAK
+        repeat (2) @(negedge clk);                                                                   // let TX latch the PID
         assert (last_tx_pid == PID_NAK) else $error("%s: 4 sent %b", testname, last_tx_pid);
         poll_until(4'hC, 2'd0, 32'd0);
 
         enqueue_write(4'hC, 2'd0, 32'd5); run(1);                                                       // STALL
+        repeat (2) @(negedge clk);                                                                   // let TX latch the PID
         assert (last_tx_pid == PID_STALL) else $error("%s: 5 sent %b", testname, last_tx_pid);
         poll_until(4'hC, 2'd0, 32'd0);
 
