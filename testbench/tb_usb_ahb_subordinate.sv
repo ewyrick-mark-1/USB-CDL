@@ -207,6 +207,7 @@ module tb_usb_ahb_subordinate ();
             for (iters = 0; iters < TIMEOUT; iters++) begin
                 enqueue_poll(addr, size);
                 execute_transactions(1);
+                finish_transactions();      // added: wait for the read before checking it
                 if(SOC.get_last_read() == data) break;
             end
             if(iters >= TIMEOUT) begin
@@ -464,7 +465,7 @@ module tb_usb_ahb_subordinate ();
         enqueue_error_read (4'hE, 2'd0);             // unmapped
         enqueue_error_read (4'hA, 2'd0);             // unmapped
         run(6);
-        enqueue_read(4'h4, 2'd1, 32'h0);             // nothing changed
+        enqueue_read(4'h4, 2'd1, 32'h0004);          // nothing changed (OUT bit still set from the error test)
         enqueue_read(4'h6, 2'd1, 32'h0);
         enqueue_read(4'h8, 2'd0, 32'h0);
         run(3);

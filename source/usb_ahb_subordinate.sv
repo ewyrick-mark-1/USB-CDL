@@ -206,7 +206,9 @@ module usb_ahb_subordinate #(
         2'b00: word = buf_word;                             // 0x0
         2'b01: word = {7'b0, tx_err, 7'b0, rx_err,          // 0x6
                         6'b0, tx_transfer_active,
-                        rx_transfer_active, 2'b0, status};   // 0x4
+                        rx_transfer_active, 2'b0,            // 0x4
+                        status[5:1],
+                        status[0] & (buffer_occupancy != 0)}; // data available drops as soon as the buffer empties
         2'b10: word = {25'b0, buffer_occupancy};            // 0x8
         2'b11: word = {16'b0, 7'b0, flush, tx_ctrl};        // 0xC, 0xD
         endcase
