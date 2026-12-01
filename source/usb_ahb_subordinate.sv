@@ -27,6 +27,7 @@ module usb_ahb_subordinate #(
     input  logic        rx_error,
 
     // data buffer <-> AHB
+    //kirkinator
     input  logic [6:0]  buffer_occupancy,
     input  logic [7:0]  rx_data,
     output logic        get_rx_data,
