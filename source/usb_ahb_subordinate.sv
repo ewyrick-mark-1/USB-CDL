@@ -170,6 +170,7 @@ module usb_ahb_subordinate #(
     end
  
     // ======================ADDRESS=========================
+    // Valid-transfer check, error detection
     always_comb begin : address_phase_1
         // CHECK FOR BAD INPUT
         valid    = hsel & (htrans == 2'b10);                // NONSEQ (htrans[1] if bursts)
@@ -196,6 +197,8 @@ module usb_ahb_subordinate #(
         // rdata_next  (reads now happen in data phase)
     end
     
+
+    // Build hrdata
     always_comb begin : address_phase_2                         //PULL READ DATA
         // BUFFER WORD (0x0-0x3): earlier bytes in rd_buf,
         // last byte straight from the FIFO head
@@ -220,6 +223,8 @@ module usb_ahb_subordinate #(
     end
 
     // ==========================DATA==========================
+
+    //Generate hready/hresp, the two error cycles, and the one-byte-per-cycle buffer sequencer (cnt, last)
     always_comb begin : data_phase_1
         // DECODE
         buf_hit = (wr_d | rd_d) & (addr_d[3:2] == 2'b00);  // 0x0-0x3 - data buffer
@@ -257,6 +262,7 @@ module usb_ahb_subordinate #(
         endcase
     end
 
+    //Register 0xC (PID pulse to TX, clears when TX finishes), 0xD flush pulse, status updates, sticky error bits
     always_comb begin : data_phase_2
         // DEFAULTS
         tx_ctrl_n = tx_ctrl;
