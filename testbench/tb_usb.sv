@@ -197,9 +197,19 @@ module tb_usb ();
     realtime    t_next    = 0;
     logic [1:0] host_line = J;
 
+    // dp/dm are async to clk. An edge landing exactly on a rising clock edge
+    // trips the hold check on the input synchronizer in the netlist sim, so
+    // move it 0.5 ns past the clock edge. The bit grid itself does not move.
+    function automatic realtime off_clock_edge(input realtime t);
+        real ph;
+        ph = t - 10.0 * $floor(t / 10.0);          // rising edges at 5 ns mod 10
+        if (ph > 4.5 && ph < 5.5) return t + (5.5 - ph);
+        return t;
+    endfunction
+
     task automatic host_sym(input logic [1:0] sym);
         if (t_next < $realtime) t_next = $realtime;
-        if (t_next > $realtime) #(t_next - $realtime);
+        if (off_clock_edge(t_next) > $realtime) #(off_clock_edge(t_next) - $realtime);
         host_drv = sym;
         t_next   = t_next + BIT_NS;
     endtask
