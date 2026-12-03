@@ -27,7 +27,6 @@ filesets:
         file_type: systemVerilogSource
         depend:
             - "team4:ece337:questafiles"
-            - "ece337:course-lib:ahb_model_updated"
 
     synfiles:
         files:
