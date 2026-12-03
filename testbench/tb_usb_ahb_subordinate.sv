@@ -143,8 +143,10 @@ module tb_usb_ahb_subordinate ();
     always begin
         @(posedge clk iff TX_Packet != 4'b0000);
         last_tx_pid        = TX_Packet;
+        @(negedge clk);                            // inputs change away from the rising edge
         TX_Transfer_Active = 1'b1;
         repeat (10) @(posedge clk);
+        @(negedge clk);
         TX_Transfer_Active = 1'b0;
     end
 
@@ -357,15 +359,15 @@ module tb_usb_ahb_subordinate ();
         enqueue_read(4'h4, 2'd1, 32'h0021);
         execute_transactions(1); finish_transactions();
 
-        RX_Transfer_Active = 1'b1;              //bit 8
+        @(negedge clk); RX_Transfer_Active = 1'b1;              // bit 8
         enqueue_read(4'h4, 2'd1, 32'h0121);
         execute_transactions(1); finish_transactions();
-        RX_Transfer_Active = 1'b0;
+        @(negedge clk); RX_Transfer_Active = 1'b0;
 
-        TX_Transfer_Active = 1'b1;              // bit 9
+        @(negedge clk); TX_Transfer_Active = 1'b1;              // bit 9
         enqueue_read(4'h4, 2'd1, 32'h0221);
         execute_transactions(1); finish_transactions();
-        TX_Transfer_Active = 1'b0;
+        @(negedge clk); TX_Transfer_Active = 1'b0;
 
         fifo.delete();
 
