@@ -435,3 +435,5 @@ module tb_usb_data_buffer ();
     end
 
 endmodule
+
+/* verilator coverage_on */
