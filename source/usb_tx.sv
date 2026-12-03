@@ -1,12 +1,12 @@
 `timescale 1ns / 10ps
 
 module usb_tx #(
-    parameter integer CLOCK_HZ = 100_000_000,
-    parameter integer USB_BIT_RATE = 12_000_000,
-    parameter CRC5 = 5'b10101,
-    parameter CRC16 = 16'hBEEF
+    parameter logic [31:0] CLOCK_HZ = 32'd100_000_000,
+    parameter logic [31:0] USB_BIT_RATE = 32'd12_000_000,
+    parameter logic [15:0] CRC16 = 16'hBEEF
 )(
     input logic clk, n_rst,
+
     input logic [7:0] tx_packet_data,
     input logic [3:0] tx_packet,
     input logic [6:0] buffer_occupancy,
@@ -17,45 +17,59 @@ module usb_tx #(
     output logic dp_out, dm_out
 );
 
-    localparam DATA0 = 4'b0011;
-    localparam DATA1 = 4'b1011;
-    localparam ACK   = 4'b0010;
-    localparam NAK   = 4'b1010;
-    localparam STALL = 4'b1110;
+    localparam logic [3:0] DATA0 = 4'b0011;
+    localparam logic [3:0] DATA1 = 4'b1011;
+    localparam logic [3:0] ACK   = 4'b0010;
+    localparam logic [3:0] NAK   = 4'b1010;
+    localparam logic [3:0] STALL = 4'b1110;
 
-    typedef enum logic [3:0] {
-        IDLE        = 4'b0000, 
-        WAIT_BUFFER = 4'b0001,
-        LOAD_SYNC   = 4'b0010,
-        SEND_SYNC   = 4'b0011,
-        LOAD_PID    = 4'b0100,
-        SEND_PID    = 4'b0101,
-        REQUEST_DATA = 4'b0110,
-        LOAD_DATA   = 4'b0111,
-        SEND_DATA   = 4'b1000,
-        LOAD_CRC    = 4'b1001,
-        SEND_CRC    = 4'b1010,
-        SEND_EOP    = 4'b1011,
-        TX_COMPLETE = 4'b1100,
-        TX_ERROR_ST = 4'b1101
+    typedef enum logic [4:0] {
+        IDLE,
+        WAIT_BUFFER,
+        LOAD_SYNC,
+        SEND_SYNC,
+        LOAD_PID,
+        SEND_PID,
+        REQUEST_DATA,
+        WAIT_DATA,
+        LOAD_DATA,
+        SEND_DATA,
+        LOAD_CRC_LO,
+        SEND_CRC_LO,
+        LOAD_CRC_HI,
+        SEND_CRC_HI,
+        SEND_EOP,
+        TX_COMPLETE,
+        TX_ERROR_ST
     } state_t;
 
-    state_t tx_state;
+    state_t tx_state, next_state;
 
-    logic [7:0] pid_code;
+    logic [3:0] pid_code;
+    logic [7:0] pid_reg;
+
+    logic pid_valid;
+    logic handshake;
+    logic packet_armed;
+
     logic [7:0] shift_reg;
     logic [7:0] shift_reg_next;
+
     logic [2:0] bit_count;
-    logic [15:0] crc_reg;
+    logic [2:0] bit_count_next;
 
     logic [2:0] one_count;
     logic [2:0] one_count_next;
 
+    logic [1:0] eop_count;
+    logic [1:0] eop_count_next;
+
+    logic [31:0] timing_accumulator;
     logic bit_tick;
+
     logic bit_count_enable;
     logic bit_count_clear;
     logic bit_count_done;
-    logic [2:0] bit_count_next;
 
     logic serial_load;
     logic serial_shift;
@@ -63,13 +77,14 @@ module usb_tx #(
     logic [7:0] serial_data;
     logic serial_bit;
 
+    logic stuff_pending;
+    logic stuff_bit;
+
     logic dp_next, dm_next;
 
-    logic stuff_pending;
-    logic [1:0]eop_count;
-    
-    logic pid_valid;
-    logic handshake;
+    logic serial_bit_valid;
+    logic eop_active;
+  
     logic field_done;
 
     always_comb begin : pid_decoder
@@ -87,13 +102,7 @@ module usb_tx #(
         endcase
     end
 
-    assign pid_code = {~tx_packet, tx_packet};
-
-    always_comb begin : crc_placeholder
-        crc_reg = CRC16;
-    end
-
-    logic [31:0] timing_accumulator;
+    assign pid_reg = {~pid_code, pid_code};
 
     always_ff @(posedge clk or negedge n_rst) begin : bit_timing_generator
 
@@ -116,7 +125,7 @@ module usb_tx #(
     always_comb begin : bit_counter
         if (bit_count_clear) begin
             bit_count_next = 3'd0;
-        end else if (bit_count_enable) begin
+        end else if (bit_count_enable && bit_tick && !stuff_pending) begin
             bit_count_next = bit_count + 1'b1;
         end else begin
             bit_count_next = bit_count;
@@ -135,7 +144,7 @@ module usb_tx #(
     always_comb begin : serializer
         if(serial_load) begin
             shift_reg_next = serial_data;
-        end else if (serial_shift) begin
+        end else if (serial_shift && bit_tick && !stuff_pending) begin
             shift_reg_next = {1'b0, shift_reg[7:1]};
         end else begin
             shift_reg_next = shift_reg;
@@ -152,23 +161,42 @@ module usb_tx #(
 
     assign serial_bit = shift_reg[0];
 
+    assign stuff_pending = (one_count == 3'd6);
+
+    always_comb begin : bit_stuffing
+        stuff_bit = 1'b0;
+        if (stuff_pending && bit_tick && serial_bit_valid) begin
+            stuff_bit = 1'b1;
+        end
+    end
+
     always_comb begin : nrzi_encoder
-        if (serial_bit == 1'b0) begin
-            dp_next = ~dp_out;
-            dm_next = ~dm_out;
-            one_count_next = one_count;
-        end else if (tx_state == SEND_EOP && bit_tick) begin
-            dp_next = 1'b0;
-            dm_next = 1'b0;
-            one_count_next = one_count;
-        end else if (stuff_pending) begin
+        dp_next = dp_out;
+        dm_next = dm_out;
+        one_count_next = one_count;
+
+        if(eop_active) begin
+            if (eop_count < 2) begin
+                dp_next = 1'b0;
+                dm_next = 1'b0;
+            end else begin
+                dp_next = 1'b1;
+                dm_next = 1'b0;
+            end
+        end else if (stuff_bit) begin
             dp_next = ~dp_out;
             dm_next = ~dm_out;
             one_count_next = 3'b0;
-        end else begin
-            dp_next = dp_out;
-            dm_next = dm_out;
-            one_count_next = (serial_bit == 1'b1) ? one_count + 1'b1 : 3'b0;
+        end else if (serial_bit_valid && bit_tick) begin
+            if (serial_bit == 1'b0) begin
+                dp_next = ~dp_out;
+                dm_next = ~dm_out;
+                one_count_next = 3'b0;
+            end else begin
+                dp_next = dp_out;
+                dm_next = dm_out;
+                one_count_next = one_count + 1'b1;
+            end
         end
     end
 
@@ -188,7 +216,62 @@ module usb_tx #(
         end
     end
 
-    assign field_done = bit_tick && bit_count_done && (stuff_pending || !(serial_bit && one_count == 3'd5));
+    always_comb begin : crc
+        serial_data = 8'b0;
+        case (tx_state)
+            LOAD_SYNC:
+                serial_data = 8'h80;
+            LOAD_PID:
+                serial_data = pid_reg;
+            LOAD_DATA:
+                serial_data = tx_packet_data;
+            LOAD_CRC_LO:
+                serial_data = CRC16[7:0];
+            LOAD_CRC_HI:
+                serial_data = CRC16[15:8];
+            default:
+                serial_data = 8'b0;
+        endcase
+    end
+
+    always_comb begin : serial_valid_control
+        serial_bit_valid = 1'b0;
+        case (tx_state)
+            SEND_SYNC,
+            SEND_PID,
+            SEND_DATA,
+            SEND_CRC_LO,
+            SEND_CRC_HI: begin
+                serial_bit_valid = 1'b1;
+            end
+            default: begin
+                serial_bit_valid = 1'b0;
+            end
+        endcase
+    end
+
+    assign field_done = bit_tick && bit_count_done && !stuff_pending;
+    assign eop_active = (tx_state == SEND_EOP);
+
+    always_comb begin : eop_counter
+        eop_count_next = eop_count;
+        if (tx_state == LOAD_PID || tx_state == LOAD_CRC_HI) begin
+            eop_count_next = 2'b0;
+        end else if (eop_active && bit_tick) begin
+            if (eop_count < 2)
+                eop_count_next = eop_count + 1'b1;
+            else
+                eop_count_next = 2'b0;
+        end
+    end
+
+    always_ff @(posedge clk or negedge n_rst) begin : eop_count_register
+        if (!n_rst) begin
+            eop_count <= 2'b0;
+        end else begin
+            eop_count <= eop_count_next;
+        end
+    end
 
     always_ff @(posedge clk, negedge n_rst) begin : fsm_state_register
         if (!n_rst) begin
@@ -198,18 +281,42 @@ module usb_tx #(
         end
     end
 
+    always_ff @(posedge clk, negedge n_rst) begin : pid_register
+        if (!n_rst) begin
+            pid_code <= 4'b0;
+            packet_armed <= 1'b1;
+        end else begin
+            if (!pid_valid)
+                packet_armed <= 1'b1;
+
+            if (tx_state == IDLE && pid_valid && packet_armed) begin
+                pid_code <= tx_packet;
+                packet_armed <= 1'b0;
+            end
+        end
+    end
+
     assign tx_transfer_active = (tx_state != IDLE);
+    assign get_tx_packet_data = (tx_state == REQUEST_DATA);
+    assign tx_error = (tx_state == TX_ERROR_ST);
 
     always_comb begin : main_fsm
 
         next_state = tx_state;
 
+        serial_load = 1'b0;
+        serial_shift = 1'b0;
+
+        bit_count_enable = 1'b0;
+        bit_count_clear = 1'b0;
+
         case (tx_state)
             IDLE: begin
-                if (pid_valid)
+                bit_count_clear = 1'b1;
+                if (pid_valid && packet_armed)
                     next_state = WAIT_BUFFER;
                 else
-                    next_state = TX_ERROR_ST;
+                    next_state = IDLE;
             end
 
             WAIT_BUFFER: begin
@@ -223,7 +330,6 @@ module usb_tx #(
             end
 
             LOAD_SYNC: begin
-                serial_data = 8'b00000001;
                 serial_load = 1'b1;
                 next_state = SEND_SYNC;
             end
@@ -232,6 +338,7 @@ module usb_tx #(
                 serial_shift = 1'b1;
                 bit_count_enable = 1'b1;
                 if (field_done) begin
+                    bit_count_clear = 1'b1;
                     next_state = LOAD_PID;
                 end else begin
                     next_state = SEND_SYNC;
@@ -239,7 +346,6 @@ module usb_tx #(
             end
 
             LOAD_PID: begin
-                serial_data = pid_code;
                 serial_load = 1'b1;
                 next_state = SEND_PID;
             end
@@ -256,435 +362,82 @@ module usb_tx #(
             end
     
             REQUEST_DATA: begin
-                get_tx_packet_data = 1'b1;
+                next_state = WAIT_DATA;
+            end
+            
+            WAIT_DATA: begin
                 next_state = LOAD_DATA;
             end
+
             LOAD_DATA: begin
-                serial_data = tx_packet_data;
                 serial_load = 1'b1;
                 next_state = SEND_DATA;
             end
 
             SEND_DATA: begin
-                if (field_done && buffer_occupancy == 7'b0) begin
-                    next_state = SEND_CRC;
-                end else if (field_done) begin
-                    next_state = REQUEST_DATA;
-                end else begin
-                    next_state = SEND_DATA;
+                serial_shift = 1'b1;
+                bit_count_enable = 1'b1;
+
+                if (field_done) begin
+                    bit_count_clear = 1'b1;
+                    if(buffer_occupancy == 0) begin
+                        next_state = LOAD_CRC_LO;
+                    end else begin
+                        next_state = REQUEST_DATA;
+                    end
                 end
             end
 
-            LOAD_CRC: begin
-                serial_data = crc_reg[15:0];
+            LOAD_CRC_LO: begin
                 serial_load = 1'b1;
-                next_state = SEND_CRC;
+                next_state = SEND_CRC_LO;
             end
 
-            SEND_CRC: begin
-                if (field_done && bit_count_done)
+            SEND_CRC_LO: begin
+                serial_shift = 1'b1;
+                bit_count_enable = 1'b1;
+                if (field_done) begin
+                    bit_count_clear = 1'b1;
+                    next_state = LOAD_CRC_HI;
+                end else begin
+                    next_state = SEND_CRC_LO;
+                end
+            end
+
+            LOAD_CRC_HI: begin
+                serial_load = 1'b1;
+                next_state = SEND_CRC_HI;
+            end
+
+            SEND_CRC_HI: begin
+                serial_shift = 1'b1;
+                bit_count_enable = 1'b1;
+                if (field_done) begin
+                    bit_count_clear = 1'b1;
                     next_state = SEND_EOP;
+                end else begin
+                    next_state = SEND_CRC_HI;
+                end
             end
 
             SEND_EOP: begin
-                if (bit_tick && eop_count == 2'd1)
+                if (bit_tick && eop_count == 2'd2) begin
                     next_state = TX_COMPLETE;
+                end else begin
+                    next_state = SEND_EOP;
+                end
             end
 
             TX_COMPLETE:
                 next_state = IDLE;
 
             TX_ERROR_ST:
-                tx_error = 1'b1;
                 next_state = IDLE;
 
-            default:
+            default: begin
                 next_state = IDLE;
+            end
         endcase
     end
 
 endmodule
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    always_ff @(posedge clk, negedge n_rst) begin : fsm_outputs
-
-        if (!n_rst) begin
-
-            tx_state       <= IDLE;
-
-            pid_reg        <= 8'b0;
-            tx_data_reg    <= 8'b0;
-            shift_reg   <= 8'b0;
-
-            byte_count     <= 7'b0;
-            bit_count      <= 3'b0;
-
-            crc_reg        <= 16'hFFFF;
-
-            one_count      <= 3'b0;
-
-            nrzi_state     <= 1'b1;
-
-            stuff_bit      <= 1'b0;
-
-            eop_count      <= 1'b0;
-
-            data_loaded    <= 1'b0;
-
-            tx_error       <= 1'b0;
-
-            dp_out         <= 1'b1;
-            dm_out         <= 1'b0;
-
-        end
-
-        else begin
-
-            case (tx_state)
-
-                //======================================
-                // IDLE
-                //======================================
-
-                IDLE: begin
-
-                    tx_error    <= 1'b0;
-                    data_loaded <= 1'b0;
-
-                    byte_count  <= 7'b0;
-                    bit_count   <= 3'b0;
-
-                    one_count   <= 3'b0;
-
-                    dp_out      <= 1'b1;
-                    dm_out      <= 1'b0;
-
-                    if (pid_valid) begin
-                        tx_state <= LOAD_PID;
-                    end
-                end
-
-                //======================================
-                // LOAD PID
-                //======================================
-
-                LOAD_PID: begin
-
-                    if (pid_valid) begin
-
-                        pid_reg <= pid_constant;
-
-                        tx_state <= WAIT_BUFFER;
-
-                    end
-
-                    else begin
-
-                        tx_state <= TX_ERROR;
-
-                    end
-
-                end
-
-                //======================================
-                // WAIT FOR FIFO
-                //======================================
-
-                WAIT_BUFFER: begin
-
-                    if (handshake) begin
-
-                        tx_state <= SEND_SYNC;
-
-                    end
-
-                    else if (buffer_occupancy != 0) begin
-
-                        byte_count <= buffer_occupancy;
-
-                        crc_reg <= 16'hFFFF;
-
-                        tx_state <= SEND_SYNC;
-
-                    end
-
-                    else begin
-
-                        tx_state <= TX_ERROR;
-
-                    end
-
-                end
-
-                //======================================
-                // SEND SYNC
-                //======================================
-
-                SEND_SYNC: begin
-
-                    if (bit_tick) begin
-
-                        tx_shift_reg <= 8'b10000000;
-
-                        bit_count <= 3'b0;
-
-                        nrzi_state <= 1'b1;
-
-                        one_count <= 3'b0;
-
-                        tx_state <= SEND_PID;
-
-                    end
-
-                end
-
-                //======================================
-                // SEND PID
-                //======================================
-
-                SEND_PID: begin
-
-                    if (bit_tick) begin
-
-                        tx_shift_reg <= pid_reg;
-
-                        bit_count <= 3'b0;
-
-                        if (handshake)
-                            tx_state <= SEND_EOP;
-                        else
-                            tx_state <= SEND_DATA;
-
-                    end
-
-                end
-
-                //======================================
-                // SEND DATA
-                //======================================
-
-                SEND_DATA: begin
-
-                    if (bit_tick) begin
-
-                        if (data_loaded == 1'b0) begin
-
-                            if (tx_packet_data_valid) begin
-
-                                tx_data_reg <= tx_packet_data;
-
-                                tx_shift_reg <= tx_packet_data;
-
-                                data_loaded <= 1'b1;
-
-                                bit_count <= 3'b0;
-
-                            end
-
-                        end
-
-                        else begin
-
-                            tx_shift_reg <=
-                                tx_shift_reg >> 1;
-
-                            bit_count <= bit_count + 1'b1;
-
-                            crc_reg <= CRC16_Update(
-                                crc_reg,
-                                tx_shift_reg[0]
-                            );
-
-                            if (bit_count == 3'd7) begin
-
-                                data_loaded <= 1'b0;
-
-                                if (byte_count == 1)
-                                    tx_state <= SEND_CRC;
-
-                            end
-
-                        end
-
-                    end
-
-                end
-
-                //======================================
-                // SEND CRC16
-                //======================================
-
-                SEND_CRC: begin
-
-                    if (bit_tick) begin
-
-                        tx_shift_reg <= ~crc_reg[7:0];
-
-                        bit_count <= bit_count + 1'b1;
-
-                        if (bit_count == 3'd7) begin
-
-                            tx_state <= SEND_EOP;
-
-                        end
-
-                    end
-
-                end
-
-                //======================================
-                // SEND EOP
-                //======================================
-
-                SEND_EOP: begin
-
-                    if (bit_tick) begin
-
-                        dp_out <= 1'b0;
-                        dm_out <= 1'b0;
-
-                        if (eop_count == 1'b1) begin
-
-                            dp_out <= 1'b1;
-                            dm_out <= 1'b0;
-
-                            tx_state <= TX_COMPLETE;
-
-                        end
-
-                        eop_count <= ~eop_count;
-
-                    end
-
-                end
-
-                //======================================
-                // TRANSMISSION COMPLETE
-                //======================================
-
-                TX_COMPLETE: begin
-
-                    dp_out <= 1'b1;
-                    dm_out <= 1'b0;
-
-                    data_loaded <= 1'b0;
-
-                    tx_state <= IDLE;
-
-                end
-
-                //======================================
-                // ERROR
-                //======================================
-
-                TX_ERROR: begin
-
-                    tx_error <= 1'b1;
-
-                    dp_out <= 1'b1;
-                    dm_out <= 1'b0;
-
-                    data_loaded <= 1'b0;
-
-                    tx_state <= IDLE;
-
-                end
-
-                //======================================
-                // DEFAULT
-                //======================================
-
-                default: begin
-
-                    tx_state <= IDLE;
-
-                end
-
-            endcase
-
-        end
-
-    end
-
-
-endmodule
-    
