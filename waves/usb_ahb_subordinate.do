@@ -42,7 +42,7 @@ add wave -noupdate /tb_usb_ahb_subordinate/DUT/status
 add wave -noupdate /tb_usb_ahb_subordinate/DUT/tx_err
 add wave -noupdate /tb_usb_ahb_subordinate/DUT/rx_err
 TreeUpdate [SetDefaultTree]
-WaveRestoreCursors {{Cursor 1} {4459943 ps} 0}
+WaveRestoreCursors {{Cursor 1} {2475654 ps} 0}
 quietly wave cursor active 1
 configure wave -namecolwidth 150
 configure wave -valuecolwidth 100

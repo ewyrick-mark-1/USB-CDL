@@ -131,11 +131,8 @@ module tb_usb_ahb_subordinate ();
         end
     end
 
-    // Questa won't allow a continuous assign from a queue, so refresh the
-    // buffer outputs 1 ns after every clock edge. That's after the posedge
-    // push/pop and before the bus model checks hrdata on the negedge.
     always @(clk) begin
-        #1;
+        #1; //wait 1ns
         RX_Data          = (fifo.size() > 0) ? fifo[0] : 8'h00;
         Buffer_Occupancy = fifo.size();
     end
@@ -322,7 +319,6 @@ module tb_usb_ahb_subordinate ();
         enqueue_read (4'h8, 2'd0, 32'd7);           //occupancy = 7
         run(6);
 
-        testname = "Read 1/2/4 bytes";
 
         testname = "Read 1/2/4 bytes";
 
@@ -338,6 +334,7 @@ module tb_usb_ahb_subordinate ();
 
         fifo.delete();
 
+        //rx send mapping is 
         rx_send(4'b1001);                       // IN : bit 1
         enqueue_read(4'h4, 2'd1, 32'h0002);
         execute_transactions(1); finish_transactions();
