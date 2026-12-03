@@ -103,7 +103,7 @@ module usb #(
         .rx_packet_data(rx_packet_data)
     );
 
-    usb_databuffer buffer (
+    usb_data_buffer buffer (
         .clk(clk),
         .n_rst(n_rst),
         .get_tx_packet_data(get_tx_packet_data),
@@ -120,7 +120,6 @@ module usb #(
     );
 
     usb_tx #(
-        .CRC5(CRC5),
         .CRC16(CRC16)
     ) tx (
         .clk(clk),
