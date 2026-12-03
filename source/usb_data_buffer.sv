@@ -47,17 +47,13 @@ module usb_data_buffer #(
     // ========================================================================
     // CONTROL
     // ========================================================================
-    always_comb begin : control
-        clear_buffer = clear | flush;
-        empty        = (count == 7'd0);
-        full         = (count == 7'(DEPTH));
-
-        push = !clear_buffer && !full  && (store_tx_data | store_rx_packet_data);
-        pop  = !clear_buffer && !empty && (get_rx_data   | get_tx_packet_data);
-
-        // RX and TX never store in the same clock (d_mode); RX wins if they do
-        byte_in = store_rx_packet_data ? rx_packet_data : tx_data;
-    end
+    assign clear_buffer = clear | flush;
+    assign empty        = (count == 7'd0);
+    assign full         = (count == 7'(DEPTH));
+    assign push         = !clear_buffer && !full  && (store_tx_data | store_rx_packet_data);
+    assign pop          = !clear_buffer && !empty && (get_rx_data   | get_tx_packet_data);
+    // RX and TX never store in the same clock (d_mode); RX wins if they do
+    assign byte_in      = store_rx_packet_data ? rx_packet_data : tx_data;
 
     // ========================================================================
     // NEXT POINTERS AND COUNT
@@ -99,11 +95,9 @@ module usb_data_buffer #(
     // ========================================================================
     // OUTPUTS (first-word fall-through)
     // ========================================================================
-    always_comb begin : outputs
-        head             = empty ? 8'h00 : mem[rd_ptr];
-        rx_data          = head;
-        tx_packet_data   = head;
-        buffer_occupancy = count;
-    end
+    assign head             = empty ? 8'h00 : mem[rd_ptr];
+    assign rx_data          = head;
+    assign tx_packet_data   = head;
+    assign buffer_occupancy = count;
 
 endmodule
