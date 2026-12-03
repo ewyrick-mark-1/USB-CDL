@@ -31,7 +31,7 @@ module usb_data_buffer #(
 
     localparam int DEPTH = 64;
 
-    // storage: 64 x 8 bits (no reset needed: an entry is only read after it is written)
+    // storage: 64 x 8 bits
     logic [7:0] mem [DEPTH];
 
     logic [5:0] wr_ptr, wr_ptr_next;
@@ -88,8 +88,12 @@ module usb_data_buffer #(
     // ========================================================================
     // PAYLOAD STORAGE
     // ========================================================================
-    always_ff @(posedge clk) begin : payload_storage
-        if (push) mem[wr_ptr] <= byte_in;
+    always_ff @(posedge clk, negedge n_rst) begin : payload_storage
+        if (!n_rst) begin
+            for (int i = 0; i < DEPTH; i++) mem[i] <= 8'h00;
+        end else if (push) begin
+            mem[wr_ptr] <= byte_in;
+        end
     end
 
     // ========================================================================
