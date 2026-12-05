@@ -162,23 +162,16 @@ module usb_data_buffer (
         end
     end
 
-    // Registered read outputs
-    always_ff @(posedge clk or negedge n_rst) begin : read_outputs
-        if (!n_rst) begin
-            tx_packet_data <= 8'h00;
-            rx_data        <= 8'h00;
+    // First-word fall-through read outputs: the head byte is visible
+    // before the pop, so the reader samples it in the same clock it pulses get
+    always_comb begin : read_outputs
+        if (empty) begin
+            tx_packet_data = 8'h00;
+            rx_data        = 8'h00;
         end
-        else if (clear_buffer) begin
-            tx_packet_data <= 8'h00;
-            rx_data        <= 8'h00;
-        end
-        else if (pop) begin
-            if (get_tx_packet_data) begin
-                tx_packet_data <= head;
-            end
-            else if (get_rx_data) begin
-                rx_data <= head;
-            end
+        else begin
+            tx_packet_data = head;
+            rx_data        = head;
         end
     end
 
