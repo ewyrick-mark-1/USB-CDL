@@ -85,11 +85,11 @@ module tb_usb_tx ();
     logic capture_enable;
     logic [1:0] line_capture[$];
 
-    // Capture the USB line state once per bit period.
+    // Capture the USB line state every clock while the transfer is active.
+    // Only DUT ports are used, so this also works on the synthesized netlist.
     // The small delay samples outputs after nonblocking updates.
     always @(posedge clk) begin
-        if (capture_enable && DUT.bit_tick &&
-            (DUT.serial_bit_valid || DUT.eop_active)) begin
+        if (capture_enable && tx_transfer_active) begin
             #0.01;
             line_capture.push_back({dp_out, dm_out});
         end

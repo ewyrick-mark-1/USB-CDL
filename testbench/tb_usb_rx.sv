@@ -118,6 +118,16 @@ module tb_usb_rx ();
 
     // one bit time of one line symbol. Bit edges stay on a fixed grid
     // (no drift); the grid restarts if the host was idle.
+    // dp/dm are async to clk. An edge landing exactly on a rising clock edge
+    // trips the hold check on the input synchronizer in the netlist sim, so
+    // move it 0.5 ns past the clock edge. The bit grid itself does not move.
+    function automatic realtime off_clock_edge(input realtime t);
+        real ph;
+        ph = t - 10.0 * $floor(t / 10.0);          // rising edges at 5 ns mod 10
+        if (ph > 4.5 && ph < 5.5) return t + (5.5 - ph);
+        return t;
+    endfunction
+
     task automatic host_sym(input logic [1:0] sym);
         realtime     t_edge;
         int unsigned r;                   // QuestaSim 2021.4: never cast $urandom_range() directly
@@ -127,6 +137,7 @@ module tb_usb_rx ();
             r      = $urandom_range(2000);
             t_edge = t_edge + (real'(r) / 1000.0 - 1.0) * jitter_ns;
         end
+        t_edge = off_clock_edge(t_edge);
         if (t_edge > $realtime) #(t_edge - $realtime);
         line_drv = sym;
         t_next   = t_next + bit_ns;
