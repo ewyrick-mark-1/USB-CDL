@@ -1,11 +1,28 @@
 `timescale 1ns / 10ps
 /* verilator coverage_off */
 
-// tb_usb_rx - RX testbench, one test per RX row of the verification plan.
-// Host model drives dp_in/dm_in at 12 Mb/s (NRZI, LSB first) and can stretch
-// the bit period, add jitter, or build broken packets.
-// Monitor checks every output each clock and keeps a model of the buffer.
-// Doesn't look inside the DUT, so it also runs on the synthesized netlist.
+// ============================================================================
+// tb_usb_rx: self-checking testbench for usb_rx (ECE 33700 CDL, Team 4)
+//
+// One test per RX row of docs/CDL_group_4_verification_plan, using the plan's
+// test names, plus one d_mode test that the top-level "Own-transmission
+// loopback" row relies on.
+//
+// Host model: drives dp_in / dm_in with real 12 Mb/s bit timing (83.33 ns),
+// independent of the clock, NRZI encoded, LSB first. It can stretch or
+// shrink the bit period, add random edge jitter, and build any packet bit by
+// bit, including broken ones.
+//
+// Monitor: on every falling clock edge it counts RX_Data_Ready, RX_Error,
+// Flush and Store_RX_Packet_Data pulses, checks each is one clock wide,
+// checks RX_Transfer_Active against the windows where the host is sending an
+// addressed packet, checks RX_Packet only changes with RX_Data_Ready, checks
+// every output is 0 during reset, and keeps a model of the data buffer.
+//
+// The TB never looks inside the DUT, so the same file runs on the
+// synthesized netlist (syn_sim). Each test prints PASS or FAIL and the run
+// ends with a summary line.
+// ============================================================================
 
 module tb_usb_rx ();
 
@@ -67,6 +84,7 @@ module tb_usb_rx ();
     logic       Store_RX_Packet_Data;
     logic [7:0] RX_Packet_Data;
 
+    // no parameter overrides: the synthesized netlist has none (syn_sim uses the same TB)
     usb_rx DUT (
         .clk(clk),
         .n_rst(n_rst),
@@ -99,27 +117,16 @@ module tb_usb_rx ();
     int         win_id        = 0;
 
     // one bit time of one line symbol. Bit edges stay on a fixed grid
-    // (no drift).
-    // dp/dm are async to clk. An edge landing exactly on a rising clock edge
-    // trips the hold check on the input synchronizer in the netlist sim, so
-    // move it 0.5 ns past the clock edge. The bit grid itself does not move.
-    function automatic realtime off_clock_edge(input realtime t);
-        real ph;
-        ph = t - 10.0 * $floor(t / 10.0);          // rising edges at 5 ns mod 10
-        if (ph > 4.5 && ph < 5.5) return t + (5.5 - ph);
-        return t;
-    endfunction
-
+    // (no drift); the grid restarts if the host was idle.
     task automatic host_sym(input logic [1:0] sym);
         realtime     t_edge;
-        int unsigned r;
+        int unsigned r;                   // QuestaSim 2021.4: never cast $urandom_range() directly
         if (t_next < $realtime) t_next = $realtime;
         t_edge = t_next;
         if (jitter_ns > 0.0) begin
             r      = $urandom_range(2000);
             t_edge = t_edge + (real'(r) / 1000.0 - 1.0) * jitter_ns;
         end
-        t_edge = off_clock_edge(t_edge);
         if (t_edge > $realtime) #(t_edge - $realtime);
         line_drv = sym;
         t_next   = t_next + bit_ns;
@@ -266,7 +273,7 @@ module tb_usb_rx ();
     function automatic byteq_t rand_bytes(input int n);
         byteq_t      q;
         /* verilator lint_off UNUSEDSIGNAL */
-        int unsigned r;
+        int unsigned r;                   // QuestaSim 2021.4: never cast $urandom_range() directly
         /* verilator lint_on UNUSEDSIGNAL */
         q.delete();
         for (int i = 0; i < n; i++) begin
@@ -299,6 +306,7 @@ module tb_usb_rx ();
         rst_low_prev = 0; prev_packet = 4'd0;
     end
 
+    // TB bookkeeping, not hardware: blocking assignments on purpose
     /* verilator lint_off BLKSEQ */
     /* verilator lint_off SYNCASYNCNET */
     always @(negedge clk) begin : monitor

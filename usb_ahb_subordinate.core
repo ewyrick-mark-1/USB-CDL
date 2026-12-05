@@ -78,7 +78,6 @@ targets:
                 verilator_options:
                     - --timing
                     - -Wall
-                    - -Wno-EOFNEWLINE   # course ahb_model_updated.sv has no newline at EOF
 
     syn:
         <<: *default

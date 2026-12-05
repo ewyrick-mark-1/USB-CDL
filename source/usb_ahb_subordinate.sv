@@ -73,6 +73,7 @@ module usb_ahb_subordinate #(
     logic tx_err;
     logic rx_err;
     logic tx_active_prev;
+    logic rx_active_prev;
 
     // Address phase 1 combinational signals
     //OUTPUTS
@@ -140,6 +141,7 @@ module usb_ahb_subordinate #(
             status           <= 6'b000000;
             rx_err           <= 1'b0;
             tx_err           <= 1'b0;
+            rx_active_prev   <= 1'b0;
             tx_active_prev   <= 1'b0;
             tx_pid           <= 4'b0000;
         end else begin
@@ -161,6 +163,7 @@ module usb_ahb_subordinate #(
             status           <= status_n;
             rx_err           <= rx_err_n;
             tx_err           <= tx_err_n;
+            rx_active_prev   <= rx_transfer_active;   // last cycle's value, for edge detection
             tx_active_prev   <= tx_transfer_active;
             tx_pid           <= tx_pid_n;
         end
@@ -227,7 +230,7 @@ module usb_ahb_subordinate #(
         buf_hit = (wr_d | rd_d) & (addr_d[3:2] == 2'b00);  // 0x0-0x3 - data buffer
         nbytes_d = 1 << size_d;
         lane     = addr_d[1:0] + cnt;
-        last     = ({2'b00, cnt} == (nbytes_d - 4'd1));
+        last     = (cnt == nbytes_d - 1);
 
         // DEFAULTS
         hready = 1;  hresp = 0;  state_n = state;  cnt_n = cnt;
@@ -309,7 +312,6 @@ module usb_ahb_subordinate #(
             PKT_ACK:   status_n[3] = 1;
             PKT_DATA0: begin status_n[4] = 1; status_n[0] = 1; end
             PKT_DATA1: begin status_n[5] = 1; status_n[0] = 1; end
-            default: ;
         endcase
         end
 
