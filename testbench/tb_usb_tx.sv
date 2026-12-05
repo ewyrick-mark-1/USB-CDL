@@ -61,26 +61,25 @@ module tb_usb_tx ();
 
     int fifo_read_count;
 
-    // Synchronous registered FIFO read model
+    // First-word fall-through FIFO read model (head is visible before the pop)
     always @(posedge clk) begin
         if (!n_rst) begin
             fifo.delete();
-            tx_packet_data <= 8'h00;
             fifo_read_count <= 0;
         end
         else begin
             if (get_tx_packet_data && fifo.size() > 0) begin
-                tx_packet_data <= fifo[0];
                 void'(fifo.pop_front());
                 fifo_read_count <= fifo_read_count + 1;
             end
         end
     end
 
-    // Update FIFO occupancy after the clock edge
+    // Update FIFO occupancy and head byte after the clock edge
     always @(clk) begin
         #1;
         buffer_occupancy = fifo.size();
+        tx_packet_data = (fifo.size() > 0) ? fifo[0] : 8'h00;
     end
 
     logic capture_enable;
@@ -135,12 +134,14 @@ module tb_usb_tx ();
         end
     endtask
 
-    // Start a USB packet
+    // Start a USB packet (tx_packet is a one clock pulse)
     task automatic start_packet(input logic [3:0] pid);
         begin
             @(negedge clk);
             tx_packet = pid;
             capture_enable = 1;
+            @(negedge clk);
+            tx_packet = 4'b0000;
         end
     endtask
 

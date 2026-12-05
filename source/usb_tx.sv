@@ -3,7 +3,8 @@
 module usb_tx #(
     parameter logic [31:0] CLOCK_HZ = 32'd100_000_000,
     parameter logic [31:0] USB_BIT_RATE = 32'd12_000_000,
-    parameter logic [15:0] CRC16 = 16'hBEEF
+    parameter logic [15:0] CRC16 = 16'hBEEF,
+    parameter logic BIT_STUFF = 1'b0  // RX does not remove stuffed bits, so stuffing is off by default
 )(
     input logic clk, n_rst,
 
@@ -92,13 +93,19 @@ module usb_tx #(
         handshake = 1'b0;
 
         case (tx_packet)
-            DATA0, DATA1:
-                handshake = 1'b0;
-            ACK, NAK, STALL:
-                handshake = 1'b1;
+            DATA0, DATA1, ACK, NAK, STALL:
+                pid_valid = 1'b1;
             default: begin
                 pid_valid = 1'b0;
             end
+        endcase
+
+        // tx_packet is only a one clock pulse, so decode the packet type from the latched PID
+        case (pid_code)
+            ACK, NAK, STALL:
+                handshake = 1'b1;
+            default:
+                handshake = 1'b0;
         endcase
     end
 
@@ -161,7 +168,7 @@ module usb_tx #(
 
     assign serial_bit = shift_reg[0];
 
-    assign stuff_pending = (one_count == 3'd6);
+    assign stuff_pending = BIT_STUFF && (one_count == 3'd6);
 
     always_comb begin : bit_stuffing
         stuff_bit = 1'b0;
@@ -258,7 +265,7 @@ module usb_tx #(
         if (tx_state == LOAD_PID || tx_state == LOAD_CRC_HI) begin
             eop_count_next = 2'b0;
         end else if (eop_active && bit_tick) begin
-            if (eop_count < 2)
+            if (eop_count < 3)
                 eop_count_next = eop_count + 1'b1;
             else
                 eop_count_next = 2'b0;
@@ -297,7 +304,8 @@ module usb_tx #(
     end
 
     assign tx_transfer_active = (tx_state != IDLE);
-    assign get_tx_packet_data = (tx_state == REQUEST_DATA);
+    // buffer is first-word fall-through: latch tx_packet_data in LOAD_DATA and pop it in the same clock
+    assign get_tx_packet_data = (tx_state == LOAD_DATA);
     assign tx_error = (tx_state == TX_ERROR_ST);
 
     always_comb begin : main_fsm
@@ -421,7 +429,8 @@ module usb_tx #(
             end
 
             SEND_EOP: begin
-                if (bit_tick && eop_count == 2'd2) begin
+                // SE0, SE0, then hold J for a full bit time before finishing
+                if (bit_tick && eop_count == 2'd3) begin
                     next_state = TX_COMPLETE;
                 end else begin
                     next_state = SEND_EOP;

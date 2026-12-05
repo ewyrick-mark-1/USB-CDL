@@ -59,6 +59,10 @@ module tb_usb_data_buffer ();
     int tx_read_count;
     int rx_read_count;
 
+    // Byte sampled in the same clock get is pulsed (first-word fall-through)
+    logic [7:0] tx_read_data;
+    logic [7:0] rx_read_data;
+
     // Model TX behavior
     always @(posedge clk) begin
         if (!n_rst) begin
@@ -148,6 +152,7 @@ module tb_usb_data_buffer ();
         begin
             @(negedge clk);
             get_tx_packet_data = 1'b1;
+            tx_read_data = tx_packet_data;
 
             @(negedge clk);
             get_tx_packet_data = 1'b0;
@@ -170,6 +175,7 @@ module tb_usb_data_buffer ();
         begin
             @(negedge clk);
             get_rx_data = 1'b1;
+            rx_read_data = rx_data;
 
             @(negedge clk);
             get_rx_data = 1'b0;
@@ -254,7 +260,7 @@ module tb_usb_data_buffer ();
         read_tx_byte();
 
         @(negedge clk);
-        assert (tx_packet_data == 8'hA5)
+        assert (tx_read_data == 8'hA5)
             else $error("TEST FAILED: Incorrect TX data returned");
 
         check_occupancy(0);
@@ -272,22 +278,22 @@ module tb_usb_data_buffer ();
 
         read_tx_byte();
         @(negedge clk);
-        assert (tx_packet_data == 8'h11)
+        assert (tx_read_data == 8'h11)
             else $error("TEST FAILED: First TX byte incorrect");
 
         read_tx_byte();
         @(negedge clk);
-        assert (tx_packet_data == 8'h22)
+        assert (tx_read_data == 8'h22)
             else $error("TEST FAILED: Second TX byte incorrect");
 
         read_tx_byte();
         @(negedge clk);
-        assert (tx_packet_data == 8'h33)
+        assert (tx_read_data == 8'h33)
             else $error("TEST FAILED: Third TX byte incorrect");
 
         read_tx_byte();
         @(negedge clk);
-        assert (tx_packet_data == 8'h44)
+        assert (tx_read_data == 8'h44)
             else $error("TEST FAILED: Fourth TX byte incorrect");
 
         check_occupancy(0);
@@ -306,7 +312,7 @@ module tb_usb_data_buffer ();
             read_tx_byte();
             @(negedge clk);
 
-            assert (tx_packet_data == i[7:0])
+            assert (tx_read_data == i[7:0])
                 else $error(
                     "TEST FAILED: TX data mismatch at index %0d",
                     i
@@ -335,7 +341,7 @@ module tb_usb_data_buffer ();
         read_rx_byte();
 
         @(negedge clk);
-        assert (rx_data == 8'h5A)
+        assert (rx_read_data == 8'h5A)
             else $error("TEST FAILED: Incorrect RX data returned");
 
         testname = "Store Multiple RX Bytes";
@@ -349,22 +355,22 @@ module tb_usb_data_buffer ();
 
         read_rx_byte();
         @(negedge clk);
-        assert (rx_data == 8'h10)
+        assert (rx_read_data == 8'h10)
             else $error("TEST FAILED: First RX byte incorrect");
 
         read_rx_byte();
         @(negedge clk);
-        assert (rx_data == 8'h20)
+        assert (rx_read_data == 8'h20)
             else $error("TEST FAILED: Second RX byte incorrect");
 
         read_rx_byte();
         @(negedge clk);
-        assert (rx_data == 8'h30)
+        assert (rx_read_data == 8'h30)
             else $error("TEST FAILED: Third RX byte incorrect");
 
         read_rx_byte();
         @(negedge clk);
-        assert (rx_data == 8'h40)
+        assert (rx_read_data == 8'h40)
             else $error("TEST FAILED: Fourth RX byte incorrect");
 
         testname = "Flush RX Buffer";
@@ -379,22 +385,23 @@ module tb_usb_data_buffer ();
         read_rx_byte();
         @(negedge clk);
 
-        assert (rx_data == 8'hCC)
+        assert (rx_read_data == 8'h00)
             else $error(
-                "TEST FAILED: RX output behavior after flush should be checked"
+                "TEST FAILED: Stale RX data returned after flush"
             );
 
-        testname = "TX and RX Operate Independently";
+        // TX and RX share one 64-byte FIFO, so bytes come out in arrival order
+        testname = "TX and RX Share One FIFO";
 
         write_tx_byte(8'h12);
         write_rx_byte(8'h34);
 
-        check_occupancy(1);
+        check_occupancy(2);
 
         read_rx_byte();
         @(negedge clk);
 
-        assert (rx_data == 8'h34)
+        assert (rx_read_data == 8'h12)
             else $error("TEST FAILED: RX data incorrect");
 
         check_occupancy(1);
@@ -402,7 +409,7 @@ module tb_usb_data_buffer ();
         read_tx_byte();
         @(negedge clk);
 
-        assert (tx_packet_data == 8'h12)
+        assert (tx_read_data == 8'h34)
             else $error("TEST FAILED: TX data incorrect");
 
         check_occupancy(0);
