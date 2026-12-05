@@ -1,107 +1,185 @@
 `timescale 1ns / 10ps
-// USB data buffer - Team 4 CDL
-// One shared 64 byte FIFO. AHB and RX write into it, AHB and TX read from it.
-// rx_data / tx_packet_data always show the head byte (0 when empty), and a
-// get pulse removes it on the next edge, so readers take it in the same clock.
-// clear (0xD) and flush (RX) empty it and win over a store or get.
 
-module usb_data_buffer #(
-    // no parameters
-) (
-    input  logic       clk,
-    input  logic       n_rst,
+module usb_data_buffer (
+    input logic clk,
+    input logic n_rst,
 
-    // AHB subordinate side
-    input  logic       clear,                  // empty the buffer (register 0xD)
-    input  logic       store_tx_data,          // push tx_data
-    input  logic [7:0] tx_data,
-    input  logic       get_rx_data,            // pop the head byte (shown on rx_data)
-    output logic [7:0] rx_data,
-    output logic [6:0] buffer_occupancy,       // 0 to 64
+    input logic get_tx_packet_data,
+    input logic clear,
+    input logic flush,
+    input logic [7:0] tx_data,
+    input logic store_tx_data,
+    input logic get_rx_data,
+    input logic store_rx_packet_data,
+    input logic [7:0] rx_packet_data,
 
-    // USB RX side
-    input  logic       flush,                  // empty the buffer
-    input  logic       store_rx_packet_data,   // push rx_packet_data
-    input  logic [7:0] rx_packet_data,
-
-    // USB TX side
-    input  logic       get_tx_packet_data,     // pop the head byte (shown on tx_packet_data)
-    output logic [7:0] tx_packet_data
+    output logic [7:0] tx_packet_data,
+    output logic [6:0] buffer_occupancy,
+    output logic [7:0] rx_data
 );
 
-    localparam int DEPTH = 64;
+    // FIFO storage: 64 entries, 8 bits each
+    logic [7:0] mem [0:63];
 
-    // storage: 64 x 8 bits
-    logic [7:0] mem [DEPTH];
-
-    logic [5:0] wr_ptr, wr_ptr_next;
-    logic [5:0] rd_ptr, rd_ptr_next;
-    logic [6:0] count, count_next;
-
-    logic       clear_buffer;
-    logic       empty, full;
-    logic       push, pop;
+    // Internal signals
     logic [7:0] byte_in;
     logic [7:0] head;
 
-    // ========================================================================
-    // CONTROL
-    // ========================================================================
-    assign clear_buffer = clear | flush;
-    assign empty        = (count == 7'd0);
-    assign full         = (count == 7'(DEPTH));
-    assign push         = !clear_buffer && !full  && (store_tx_data | store_rx_packet_data);
-    assign pop          = !clear_buffer && !empty && (get_rx_data   | get_tx_packet_data);
-    // RX and TX never store in the same clock (d_mode); RX wins if they do
-    assign byte_in      = store_rx_packet_data ? rx_packet_data : tx_data;
+    logic full;
+    logic empty;
+    logic clear_buffer;
 
-    // ========================================================================
-    // NEXT POINTERS AND COUNT
-    // ========================================================================
-    always_comb begin : next_state
-        if (clear_buffer) begin
-            wr_ptr_next = 6'd0;
-            rd_ptr_next = 6'd0;
-            count_next  = 7'd0;
-        end else begin
-            wr_ptr_next = push ? (wr_ptr + 6'd1) : wr_ptr;      // 6 bits wrap at 64
-            rd_ptr_next = pop  ? (rd_ptr + 6'd1) : rd_ptr;
-            count_next  = count + {6'd0, push} - {6'd0, pop};
+    logic push;
+    logic pop;
+
+    logic [5:0] wr_ptr;
+    logic [5:0] rd_ptr;
+
+    logic [5:0] wr_ptr_next;
+    logic [5:0] rd_ptr_next;
+
+    logic [6:0] count;
+    logic [6:0] count_next;
+
+    integer i;
+
+    // Select input data
+    always_comb begin : write_select
+        if (store_rx_packet_data) begin
+            byte_in = rx_packet_data;
+        end
+        else begin
+            byte_in = tx_data;
         end
     end
 
-    // ========================================================================
-    // POINTER AND COUNT REGISTERS
-    // ========================================================================
-    always_ff @(posedge clk, negedge n_rst) begin : pointer_registers
+    // FIFO memory write
+    always_ff @(posedge clk or negedge n_rst) begin : payload_storage
         if (!n_rst) begin
-            wr_ptr <= 6'd0;
-            rd_ptr <= 6'd0;
-            count  <= 7'd0;
-        end else begin
-            wr_ptr <= wr_ptr_next;
-            rd_ptr <= rd_ptr_next;
-            count  <= count_next;
+            for (i = 0; i < 64; i = i + 1) begin
+                mem[i] <= 8'h00;
+            end
         end
-    end
-
-    // ========================================================================
-    // PAYLOAD STORAGE
-    // ========================================================================
-    always_ff @(posedge clk, negedge n_rst) begin : payload_storage
-        if (!n_rst) begin
-            for (int i = 0; i < DEPTH; i++) mem[i] <= 8'h00;
-        end else if (push) begin
+        else if (push) begin
             mem[wr_ptr] <= byte_in;
         end
     end
 
-    // ========================================================================
-    // OUTPUTS (first-word fall-through)
-    // ========================================================================
-    assign head             = empty ? 8'h00 : mem[rd_ptr];
-    assign rx_data          = head;
-    assign tx_packet_data   = head;
-    assign buffer_occupancy = count;
+    // Read current FIFO head
+    always_comb begin : read_select
+        head = mem[rd_ptr];
+    end
+
+    // Clear and flush control
+    always_comb begin : flush_control
+        clear_buffer = clear | flush;
+    end
+
+    // FIFO status
+    always_comb begin : status_decode
+        empty = (count == 0);
+        full  = (count == 64);
+
+        buffer_occupancy = count;
+    end
+
+    // FIFO access control
+    always_comb begin : access_control
+        pop = !clear_buffer &&
+              !empty &&
+              (get_rx_data || get_tx_packet_data);
+
+        push = !clear_buffer &&
+               (!full || pop) &&
+               (store_tx_data || store_rx_packet_data);
+    end
+
+    // Write pointer next-state logic
+    always_comb begin : write_pointer_next
+        if (clear_buffer) begin
+            wr_ptr_next = 0;
+        end
+        else if (push) begin
+            wr_ptr_next = wr_ptr + 6'd1;
+        end
+        else begin
+            wr_ptr_next = wr_ptr;
+        end
+    end
+
+    // Write pointer register
+    always_ff @(posedge clk or negedge n_rst) begin : write_pointer
+        if (!n_rst) begin
+            wr_ptr <= 0;
+        end
+        else begin
+            wr_ptr <= wr_ptr_next;
+        end
+    end
+
+    // Read pointer next-state logic
+    always_comb begin : read_pointer_next
+        if (clear_buffer) begin
+            rd_ptr_next = 0;
+        end
+        else if (pop) begin
+            rd_ptr_next = rd_ptr + 6'd1;
+        end
+        else begin
+            rd_ptr_next = rd_ptr;
+        end
+    end
+
+    // Read pointer register
+    always_ff @(posedge clk or negedge n_rst) begin : read_pointer
+        if (!n_rst) begin
+            rd_ptr <= 0;
+        end
+        else begin
+            rd_ptr <= rd_ptr_next;
+        end
+    end
+
+    // Occupancy next-state logic
+    always_comb begin : occupancy_next
+        if (clear_buffer) begin
+            count_next = 0;
+        end
+        else begin
+            count_next = count
+                       + {6'b0, push}
+                       - {6'b0, pop};
+        end
+    end
+
+    // Occupancy register
+    always_ff @(posedge clk or negedge n_rst) begin : occupancy
+        if (!n_rst) begin
+            count <= 0;
+        end
+        else begin
+            count <= count_next;
+        end
+    end
+
+    // Registered read outputs
+    always_ff @(posedge clk or negedge n_rst) begin : read_outputs
+        if (!n_rst) begin
+            tx_packet_data <= 8'h00;
+            rx_data        <= 8'h00;
+        end
+        else if (clear_buffer) begin
+            tx_packet_data <= 8'h00;
+            rx_data        <= 8'h00;
+        end
+        else if (pop) begin
+            if (get_tx_packet_data) begin
+                tx_packet_data <= head;
+            end
+            else if (get_rx_data) begin
+                rx_data <= head;
+            end
+        end
+    end
 
 endmodule

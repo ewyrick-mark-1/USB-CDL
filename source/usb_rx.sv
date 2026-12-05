@@ -1,7 +1,20 @@
 `timescale 1ns / 10ps
-// USB RX - Team 4 CDL (George Nicolau)
-// 12 Mb/s receiver at 100 MHz. Dummy CRC5/CRC16, no bit stuffing.
-// Block names match the "USB Receiver" page in docs/CDL-Group-4.drawio.
+// ============================================================================
+// USB RX  (ECE 33700 CDL, Team 4, designer: George Nicolau)
+//
+// Full-speed (12 Mb/s) USB 1.1 bulk-transfer receiver, 100 MHz clock.
+// No bonuses: fixed dummy CRC5 / CRC16 values, no bit stuffing.
+//
+// Receives OUT / IN tokens addressed to DEV_ADDR / DEV_ENDP, DATA0 / DATA1
+// packets that follow an accepted OUT token, and ACK handshakes that follow
+// an accepted IN token. Everything else is ignored (wrong address, out of
+// context) or reported as an error (malformed packet).
+//
+// Every block below is one block of the "USB Receiver" RTL page in
+// docs/CDL-Group-4.drawio, in the same order and with the same names.
+// 102 flip-flops: input synchronizers 6, sampling/EOP 7, previous line 2,
+// byte assembly 11, packet state 4, packet fields 45, recovery 19, outputs 8.
+// ============================================================================
 
 module usb_rx #(
     parameter logic [6:0]  DEV_ADDR    = 7'h2D,      // this endpoint's device address

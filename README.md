@@ -3,7 +3,7 @@ Full SoC USB interface, made in SystemVerilog
 ## Overview
 
 source: source files \
-testbench: tb files \
+testbecnh : tb files \
 waves: saved wavefiles
 
 Core files hold dependencies and other sv file parameters
@@ -95,15 +95,7 @@ The backup is deleted only if the folders match. Repo files that weren't in the 
 
 ## Testbenches
 
-Run from the ece337 directory: `make vlint_<module>`, `make qsim_<module>_src` (RTL), `make qsim_<module>_syn` (synthesized netlist), `make qsimgui_<module>_src` (waves). Each self-checking TB prints PASS/FAIL per test and a summary line.
-
-| Module | TB | Tests |
-| --- | --- | --- |
-| usb | tb_usb | 10 (H2E, E2H, malformed, wrong address, loopback) |
-| usb_rx | tb_usb_rx | 24 |
-| usb_tx | tb_usb_tx | 14 |
-| usb_data_buffer | tb_usb_data_buffer | 14 |
-| usb_ahb_subordinate | tb_usb_ahb_subordinate | uses the course AHB model |
+### usb
 
 ### usb_ahb_subordinate
 <img width="1758" height="887" alt="image" src="https://github.com/user-attachments/assets/0192d976-350f-424b-ad34-989aba5c384c" />
